@@ -513,7 +513,7 @@ window.__ModuleLoader__.load({
           React.createElement('span', { key: 'p', className: 'vc-pill', style: { borderColor: 'rgba(124,92,255,.45)', color: '#b9a8ff' } }, progress.phase),
         ]),
         React.createElement('div', { key: 'grid', className: 'vc-grid' }, [
-          React.createElement(Metric, { key: 'a', label: '完成', value: progress.done, foot: `共 ${progress.tasks} 个订单` }),
+          React.createElement(Metric, { key: 'a', label: '完成', value: progress.done, foot: `共 ${progress.tasks} 个任务` }),
           React.createElement(Metric, { key: 'b', label: '进行中', value: progress.running, foot: '正在跑的子智能体' }),
           React.createElement(Metric, { key: 'c', label: '待执行', value: progress.pending, foot: '按配额排队' }),
           React.createElement(Metric, { key: 'd', label: '阻塞', value: progress.blocked, foot: progress.failed > 0 ? `失败 ${progress.failed}` : '无失败' }),
@@ -539,11 +539,11 @@ window.__ModuleLoader__.load({
         ]),
         React.createElement('div', { key: 'orders', className: 'vc-card' }, [
           React.createElement('div', { key: 'h', className: 'vc-row' }, [
-            React.createElement('div', { key: 'l', style: { flex: 1, fontWeight: 600 } }, '订单执行顺序'),
+            React.createElement('div', { key: 'l', style: { flex: 1, fontWeight: 600 } }, '任务执行顺序'),
             React.createElement('span', { key: 'r', className: 'vc-muted' }, '截止 → 优先级 → 权重'),
           ]),
           picks.length === 0
-            ? React.createElement('div', { key: 'e', className: 'vc-muted' }, '没有待办订单')
+            ? React.createElement('div', { key: 'e', className: 'vc-muted' }, '没有待办任务')
             : picks.map((row) => React.createElement('div', { key: row.id, className: 'vc-order' }, [
               React.createElement('span', { key: 'i', className: 'vc-order-id' }, row.id),
               React.createElement('span', { key: 't', className: 'vc-order-title' }, row.title),
@@ -706,7 +706,7 @@ window.__ModuleLoader__.load({
         React.createElement('button', { key: 'refresh', className: 'vc-btn', onClick: () => { void loadCompanies(); if (slug !== '') void loadDetail(slug) } }, '刷新'),
       ])
       const tabs = React.createElement('div', { className: 'vc-tabs', key: 'tabs' }, [
-        ['overview', '总览'], ['org', '组织'], ['orders', '订单'], ['live', '实时'], ['chat', '对话'],
+        ['overview', '总览'], ['org', '组织'], ['orders', '订单·任务'], ['live', '实时'], ['chat', '对话'],
       ].map(([id, label]) => React.createElement('button', {
         key: id, className: 'vc-tab', role: 'tab', 'aria-selected': tab === id, onClick: () => setTab(id),
       }, label)))
