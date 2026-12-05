@@ -1,0 +1,6 @@
+# Virtual Company host bundle.
+# Inserted after every shipped bundle layer; `plugin_manager` and the profile
+# loader both understand this file.
+- insert:
+    - id: virtualcompany
+      name: '@dsh-local/virtualcompany'

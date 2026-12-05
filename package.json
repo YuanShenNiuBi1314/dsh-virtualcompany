@@ -1,0 +1,47 @@
+{
+  "name": "dsh-virtualcompany",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Virtual company for DeepSeek Harness: one brief in, a scheduled, quota-aware, multi-provider agent company out — with a side panel, live progress, message bus and meetings.",
+  "license": "MIT",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "multi-agent",
+    "orchestration",
+    "scheduling"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "bin/**",
+    "lib/**",
+    "scripts/**",
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh.md"
+  ],
+  "scripts": {
+    "test": "node tests/all.js",
+    "build:core": "cd ../virtualcompany-core && cargo build --release"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  }
+}
