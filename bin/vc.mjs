@@ -68,8 +68,12 @@ async function pickSlug(flags) {
   const projects = await listProjects(homeDir())
   if (projects.length === 0) throw new Error('没有虚拟公司，先用 virtualcompany_intake 建一个')
   if (projects.length === 1) return projects[0].slug
-  const names = projects.map((project) => project.slug).join(', ')
-  throw new Error(`有多个公司，请加 --slug：${names}`)
+  // Several companies: default to the most recently touched one instead of
+  // refusing to run, and say which one was picked so --slug can override.
+  const ranked = [...projects].sort((left, right) => String(right.updatedAt ?? '').localeCompare(String(left.updatedAt ?? '')))
+  const chosen = ranked[0].slug
+  console.error(`vc: 有 ${projects.length} 个公司，默认用最近更新的「${chosen}」；其它可用 --slug 指定（${projects.map((project) => project.slug).join(', ')}）`)
+  return chosen
 }
 
 async function readStdin() {
