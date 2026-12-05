@@ -36,6 +36,7 @@ import {
 import { formatReview, reviewStatus } from '../lib/cadence.js'
 import { autostartStatus, disableAutostart, enableAutostart } from '../lib/autostart.js'
 import { checkToken, ensureSkills, skillFor, OWNER_TOKEN, WORKER_TOKEN } from '../lib/owner.js'
+import { runHeadlessMeeting, renderMeetingDigest } from '../lib/meeting-headless.js'
 import { wakeOwner } from '../lib/owner-agent.js'
 import { addMemory, listMemory } from '../lib/memory.js'
 import { loadTeam, saveTeam, seedResidents } from '../lib/team.js'
@@ -304,6 +305,20 @@ async function cmdHire(positional, flags) {
   console.log(`已招募临时工：${name}（role=${role}）`)
 }
 
+async function cmdMeeting(flags) {
+  const slug = await pickSlug(flags)
+  const home = homeDir()
+  const state = await loadProject(home, slug)
+  const request = {
+    topic: String(flags.topic ?? state.meetingRequest?.topic ?? '本周订单推进与卡点'),
+    participants: String(flags.participants ?? state.meetingRequest?.participants ?? 'all'),
+    rounds: Number(flags.rounds ?? state.meetingRequest?.rounds ?? 1),
+  }
+  const result = await runHeadlessMeeting({ home, state, request })
+  console.log(renderMeetingDigest(result))
+  if (!result.ok) process.exitCode = 1
+}
+
 async function cmdOwner(flags) {
   const slug = await pickSlug(flags)
   const home = homeDir()
@@ -337,12 +352,13 @@ async function main() {
     nodes: () => cmdNodes(flags),
     review: () => cmdReview(flags),
     owner: () => cmdOwner(flags),
+    meeting: () => cmdMeeting(flags),
     hire: () => cmdHire(positional, flags),
   }
   const run = table[command]
   if (!run) {
     console.log(`未知命令：${command}`)
-    console.log('可用：status | live | ops | send | inbox | budget | plan | due | autostart | resume | skill | memory | nodes | review | owner | hire')
+    console.log('可用：status | live | ops | send | inbox | budget | plan | due | autostart | resume | skill | memory | nodes | review | owner | meeting | hire')
     process.exitCode = 1
     return
   }

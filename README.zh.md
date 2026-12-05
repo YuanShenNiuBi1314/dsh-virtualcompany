@@ -108,6 +108,18 @@ cargo test --release       # 12 个单元/集成用例
 - 找不到二进制或进程退出时，`lib/rust-core.js` 返回不可用，`lib/company-api.js` 自动回退到原有 JS 实现，面板不会因此白屏。
 - `VC_CORE=0` 可强制关闭 Rust 路径（调试用）。
 
+## 负责人自己开会（无需宿主回合）
+
+面板里跟负责人说「开个会，议题是……」，他会把请求写进 `state.meetingRequest`；插件随即以 detached 方式拉起 `node bin/vc.mjs owner --once`（`VC_AUTO_WAKE=0` 可关），公司进程用 `lib/meeting-headless.js` 开会：
+
+- 每位参会者一次独立模型调用（自己的 persona + 议题 + 上一轮他人观点文本），互不共享上下文；
+- 参会人默认取花名册全员，也可指定 `--participants "决策·产品负责人,工程·后端工程师"`；
+- 纪要写到 `<project>/meetings/<时间戳>-<议题>.md`，随后 `markMeetingHeld` 清零 4 小时 / 1 万行窗口并清掉请求；
+- 手动补一场：`node bin/vc.mjs meeting --slug <项目> --topic "…" --participants all --rounds 2`；
+- `vc owner --loop --interval 15` 每 15 分钟兜底一次（也是开机自启拉起的那个循环）。
+
+宿主回合的 `virtualcompany_meeting` 仍然存在，但它现在只是「手动追加一场」，不再是唯一入口。
+
 ## 例会节奏（每 4 小时 / 10000 行）
 
 - `lib/cadence.js` 维护窗口：每次任务完成按产物行数累计，满 `10000` 行或距上次会议满 `4h`，`virtualcompany_status`、负责人 SP 和 `node bin/vc.mjs review` 都会提示「到期」。
