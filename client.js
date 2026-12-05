@@ -10,7 +10,7 @@
  * All data comes from the Host routes registered by lib/company-api.js.
  */
 window.__ModuleLoader__.load({
-  id: '@dsh-local/virtualcompany',
+  id: 'dsh-virtualcompany',
   factory(require) {
     const module = { exports: {} }
     const React = require('react')

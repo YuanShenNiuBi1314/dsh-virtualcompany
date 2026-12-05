@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PKG = '@dsh-local/virtualcompany';
+const PKG = 'dsh-virtualcompany';
 const pluginDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const profileDir =
   process.argv[2] || path.join(os.homedir(), '.dsh', 'profiles', 'desktop');

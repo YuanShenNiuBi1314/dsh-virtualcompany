@@ -3,4 +3,4 @@
 # loader both understand this file.
 - insert:
     - id: virtualcompany
-      name: '@dsh-local/virtualcompany'
+      name: 'dsh-virtualcompany'
