@@ -1,6 +1,12 @@
 # 发布到 DSH 插件市场：准备工作与步骤
 
-当前状态：包已经按市场要求整理好（`package.json` 去掉 `private`、补 license/keywords/files、版本 `0.2.0`），代码与文档里的个人路径、个人项目名已清理。**真正提交需要你的 GitHub 账号/仓库**——我没有你的凭据，不能替你创建仓库或提 PR。
+当前状态：**已发布提交**。
+
+- 仓库：https://github.com/YuanShenNiuBi1314/dsh-virtualcompany （public，`main`）
+- 市场 PR：https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/21238 （条目 `data/plugins/YuanShenNiuBi1314__dsh-virtualcompany.yml`）
+- 市场规则要点：一个插件一个 YAML、文件名 `<owner>__<repo>.yml`、`category` 取合法集合、`description.en` 单行、仓库需声明 `dsh.bundle` 且满 1 天。今天刚建的仓库可能要等一天才会被合并收录。
+
+后续只需盯 PR 的 `check` 结果；失败时按报错改条目再推同一个分支即可。
 
 ## 一、包里有什么
 
