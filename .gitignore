@@ -5,3 +5,6 @@ node_modules/
 .test-tmp/
 coverage/
 dsh-virtualcompany-*.tgz
+core/
+target/
+*.tmp

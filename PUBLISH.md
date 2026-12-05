@@ -8,6 +8,8 @@
 
 后续只需盯 PR 的 `check` 结果；失败时按报错改条目再推同一个分支即可。
 
+PR 检查项（`pr-check.yml`）顺序：条目路径/扩展名 → README 一致性 → awesome-lint → 新增日期回归 → 能力披露 → 讨论采纳 → npm 身份 → 定向探测 → 截图版本 → `Build (locale parity, date derivation, templates)`（`node scripts/build-site.mjs`，在 1.3 万条目上跑，通常十几分钟）。
+
 ## 一、包里有什么
 
 | 路径 | 作用 |
