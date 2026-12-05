@@ -40,13 +40,8 @@ window.__ModuleLoader__.load({
       return payload
     }
 
-    function injectStyles() {
-      const id = 'dsh-virtualcompany-client-style'
-      if (document.getElementById(id) !== null) return
-      const style = document.createElement('style')
-      style.id = id
-      style.textContent = `
-      .vc-page{height:100%;display:flex;flex-direction:column;gap:16px;padding:22px 26px;box-sizing:border-box;color:var(--dsw-alias-label-primary);font-size:13px;overflow:hidden;position:relative;background:
+    const PANEL_CSS = `
+      .vc-page{text-align:left;align-items:stretch;height:100%;display:flex;flex-direction:column;gap:16px;padding:22px 26px;box-sizing:border-box;color:var(--dsw-alias-label-primary);font-size:13px;overflow:hidden;position:relative;background:
         radial-gradient(1200px 420px at 12% -10%, rgba(120,92,255,.10), transparent 60%),
         radial-gradient(900px 380px at 92% -6%, rgba(56,189,248,.09), transparent 62%)}
       .vc-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
@@ -72,7 +67,10 @@ window.__ModuleLoader__.load({
       .vc-btn.ghost{background:transparent}
       .vc-btn.danger{color:#ef6b6b;border-color:rgba(239,107,107,.35)}
       .vc-btn:disabled{opacity:.45;cursor:default;transform:none}
-      .vc-hero{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+      .vc-hero{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;text-align:left}
+      .vc-hero-name{text-align:left}
+      .vc-hero-sub{text-align:left;color:var(--dsw-alias-label-tertiary)}
+
       .vc-hero-name{font-size:15px;font-weight:600}
       .vc-hero-sub{color:var(--dsw-alias-label-tertiary);font-size:12px}
       .vc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
@@ -122,7 +120,19 @@ window.__ModuleLoader__.load({
       .vc-live-note{line-height:1.55;border-left:2px solid rgba(124,92,255,.45);padding-left:8px}
       .vc-live-artifact{max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.5;background:color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent);border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:9px;margin:0}
       `
+
+    function injectStyles() {
+      const id = 'dsh-virtualcompany-client-style'
+      if (document.getElementById(id) !== null) return
+      const style = document.createElement('style')
+      style.id = id
+      style.textContent = PANEL_CSS
       document.head.appendChild(style)
+    }
+
+    /** Panels render inside the host shadow root, so the sheet must also live in the tree. */
+    function StyleTag() {
+      return React.createElement('style', { key: 'vc-css' }, PANEL_CSS)
     }
 
     function Empty({ text }) {
@@ -477,7 +487,7 @@ window.__ModuleLoader__.load({
         const tick = async () => {
           try {
             const payload = await request(`/orders?slug=${encodeURIComponent(slug)}`)
-            if (alive) setOrders(payload.orders)
+            if (alive) setOrders(payload)
           } catch { /* keep last snapshot */ }
         }
         void tick()
@@ -712,6 +722,7 @@ window.__ModuleLoader__.load({
       else body = React.createElement(ChatTab, { key: 'chat', detail, onChat: sendChat })
 
       return React.createElement(PanelBoundary, null, React.createElement('div', { className: 'vc-page' }, [
+        StyleTag(),
         head,
         tabs,
         error !== '' && React.createElement('div', { key: 'err', className: 'vc-err' }, error),
