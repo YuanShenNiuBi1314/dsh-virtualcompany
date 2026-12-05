@@ -36,6 +36,7 @@ import {
 import { formatReview, reviewStatus } from '../lib/cadence.js'
 import { autostartStatus, disableAutostart, enableAutostart } from '../lib/autostart.js'
 import { checkToken, ensureSkills, skillFor, OWNER_TOKEN, WORKER_TOKEN } from '../lib/owner.js'
+import { wakeOwner } from '../lib/owner-agent.js'
 import { addMemory, listMemory } from '../lib/memory.js'
 import { loadTeam, saveTeam, seedResidents } from '../lib/team.js'
 
@@ -303,6 +304,20 @@ async function cmdHire(positional, flags) {
   console.log(`已招募临时工：${name}（role=${role}）`)
 }
 
+async function cmdOwner(flags) {
+  const slug = await pickSlug(flags)
+  const home = homeDir()
+  const interval = Math.max(1, Number(flags.interval ?? 15))
+  const loop = flags.loop === true || flags.loop === 'true'
+  for (;;) {
+    const state = await loadProject(home, slug)
+    const result = await wakeOwner({ home, state, reason: loop ? 'scheduled' : 'manual' })
+    console.log(result.ok ? result.text : result.text ?? '唤醒失败')
+    if (!loop) break
+    await new Promise((resolve) => setTimeout(resolve, interval * 60 * 1000))
+  }
+}
+
 async function main() {
   const [command = 'status', ...rest] = process.argv.slice(2)
   const { flags, positional } = parse(rest)
@@ -321,12 +336,13 @@ async function main() {
     memory: () => cmdMemory(positional, flags),
     nodes: () => cmdNodes(flags),
     review: () => cmdReview(flags),
+    owner: () => cmdOwner(flags),
     hire: () => cmdHire(positional, flags),
   }
   const run = table[command]
   if (!run) {
     console.log(`未知命令：${command}`)
-    console.log('可用：status | live | ops | send | inbox | budget | plan | due | autostart | resume | skill | memory | nodes | review | hire')
+    console.log('可用：status | live | ops | send | inbox | budget | plan | due | autostart | resume | skill | memory | nodes | review | owner | hire')
     process.exitCode = 1
     return
   }
