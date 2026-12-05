@@ -54,6 +54,7 @@ const PROMPT_TEXT = `## Virtual Company
 - 负责人不要把配额数字发给员工；员工只需要收到「现在做 / 先停 / 换方向」。
 - 每天第一次被唤醒时，负责人自己重发一遍系统提示内容（当前时间、花名册、配额、本周计划）作为当天的自我校准，不要把这段当成用户消息。
 - 例会节奏：每 4 小时或本窗口累计产出满 10000 行，必须开一次全体会（virtualcompany_meeting participants=all），开完自动清零；小会由负责人自行决定；virtualcompany_status 与 vc review 会显示到期状态。
+- 负责人只能登记会议请求（state.meetingRequest，virtualcompany_status 会显示「待开会」）；真正的圆桌必须由宿主在 /virtualcompany 回合调用 virtualcompany_meeting 执行，开完会议会清掉这个请求。
 - MiniMax Token Plan 的限速由均衡器处理：不要因为一次 429 就放弃整个任务。`
 
 function mergeSettings(config) {
