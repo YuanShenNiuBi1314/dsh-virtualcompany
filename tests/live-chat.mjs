@@ -26,7 +26,8 @@ registerCompanyApi(ctx, { home, config: {}, log: (m) => console.log('[log]', m) 
 const route = handlers.get('/virtualcompany/api/chat')
 console.log('route found:', typeof route)
 
-const body = JSON.stringify({ slug: '背单词软件-全本地', message: '用一句中文说明你在本项目里的职责' })
+const slug = process.argv[2] ?? 'demo'
+const body = JSON.stringify({ slug, message: '用一句中文说明你在本项目里的职责' })
 const request = { method: 'POST', url: '/virtualcompany/api/chat' }
 const chunks = [Buffer.from(body)]
 request[Symbol.asyncIterator] = async function* () { for (const c of chunks) yield c

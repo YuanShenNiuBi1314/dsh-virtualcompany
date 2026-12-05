@@ -4,7 +4,11 @@ import { liveSnapshot, hasLiveData } from '../lib/live.js'
 import { loadProject } from '../lib/project.js'
 
 const home = path.join(os.homedir(), '.dsh')
-const slug = process.argv[2] ?? '背单词软件-全本地'
+const slug = process.argv[2]
+if (!slug) {
+  console.error('用法：node tests/live-check.mjs <项目 slug>')
+  process.exit(1)
+}
 const state = await loadProject(home, slug)
 const snap = await liveSnapshot(home, slug, state)
 console.log('hasLiveData:', await hasLiveData(home, slug))

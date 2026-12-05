@@ -84,7 +84,7 @@ test('schedule is deterministic and uses the 0.4/0.3/0.3 weights', () => {
   assert.ok(waves.length >= 2)
   assert.equal(waves.flat().length, first.tasks.length)
 
-  const softBrief = buildBrief('做一个全本地运行的桌面端背单词软件，交付可运行原型与安装包，含本地 OCR 与语音合成。', { title: '背单词软件' })
+  const softBrief = buildBrief('做一个全本地运行的桌面端示例应用，交付可运行原型与安装包，含本地 OCR 与语音合成。', { title: '示例应用' })
   assert.equal(softBrief.wantsSoftware, true)
   const softTasks = buildTasks(softBrief, { competitorCount: 1 })
   const engineering = softTasks.blocks.find(block => block.id === 'B05b')
@@ -183,14 +183,14 @@ test('activation prefix: only /virtualcompany or /vc opts the session in', () =>
   ] } })
   assert.equal(isActivated(agent('/virtualcompany 用这份文档立项')), true)
   assert.equal(isActivated(agent('/vc 继续')), true)
-  assert.equal(isActivated(agent('帮我做个背单词软件')), false)
+  assert.equal(isActivated(agent('帮我做个示例应用')), false)
   assert.equal(isActivated(agent('请 /virtualcompany 立项')), false, 'prefix must be at the start')
   assert.equal(isActivated({}), false)
   assert.equal(isActivated(null), false)
 })
 
 test('a local-tech brief gets OCR/TTS and corpus experiments even without section headings', () => {
-  const brief = buildBrief('做一个全本地背单词软件：高考3500词库，SAPI 听写语音，RapidOCR 拍照批改，支持打包为安装包。', { title: '背单词' })
+  const brief = buildBrief('做一个全本地示例应用：内置词库，SAPI 听写语音，RapidOCR 拍照批改，支持打包为安装包。', { title: '示例应用' })
   assert.equal(brief.hasLocalTech, true)
   assert.equal(brief.hasCorpus, true)
   const cards = experimentCards(brief)

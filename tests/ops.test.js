@@ -27,7 +27,7 @@ async function fixture() {
     home,
     cwd,
     title: '收件箱测试公司',
-    text: '# 收件箱测试公司\n\n做一个很小的背单词工具，需要竞品调研与实验设计。',
+    text: '# 收件箱测试公司\n\n做一个很小的示例工具，需要竞品调研与实验设计。',
     source: 'inline',
   })
   const state = created.state
