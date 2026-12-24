@@ -1,15 +1,15 @@
 {
-  "name": "dsh-virtualcompany",
-  "version": "0.2.0",
+  "name": "dsh-virtualcompany-v2",
+  "version": "0.1.0",
   "type": "module",
-  "description": "Virtual company for DeepSeek Harness: one brief in, a scheduled, quota-aware, multi-provider agent company out — with a side panel, live progress, message bus and meetings.",
+  "description": "Virtual company v2 for DeepSeek Harness: a Rust workflow interpreter (.vcwf) that runs each node as a real DSH subagent, with an editable node-graph panel and a live task tab in the right sidebar.",
   "license": "MIT",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
     "multi-agent",
-    "orchestration",
-    "scheduling"
+    "workflow",
+    "orchestration"
   ],
   "exports": {
     ".": "./index.js",
@@ -20,14 +20,12 @@
     "client.js",
     "bin/**",
     "lib/**",
-    "scripts/**",
     "cordis.patch.yml",
-    "README.md",
-    "README.zh.md"
+    "README.md"
   ],
   "scripts": {
-    "test": "node tests/all.js",
-    "build:core": "cd ../virtualcompany-core && cargo build --release"
+    "test": "node tests/smoke.mjs",
+    "build:bin": "cd rust && cargo build --release"
   },
   "engines": {
     "node": ">=22"

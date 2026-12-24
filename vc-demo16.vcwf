@@ -1,0 +1,256 @@
+workflow "demo16" {
+  input project = "待办应用 CLI"
+  input signals = "start:2 start:9 start:18 stop:1 stop:3 stop:7"
+
+  node flaky {
+    kind "shell"
+    machine "wsl"
+    retry 2
+    timeout "30s"
+    command "f=/tmp/vcflow-retry-once-{input.project}; if [ -f $f ]; then echo recovered-on-retry; rm -f $f; else touch $f; echo first-attempt-fail; exit 1; fi"
+  }
+
+  node sig {
+    kind "shell"
+    command "echo signals:{input.signals}"
+  }
+
+  node w01 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是产品经理。针对{input.project}，用不超过80字给出「核心功能与明确不做的事」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w02 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是架构师。针对{input.project}，用不超过80字给出「模块划分与依赖方向」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w03 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是数据模型。针对{input.project}，用不超过80字给出「任务与清单的数据字段」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w04 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是命令行界面。针对{input.project}，用不超过80字给出「最常用的五条命令」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w05 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是本地存储。针对{input.project}，用不超过80字给出「数据文件格式与写入策略」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w06 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是测试策略。针对{input.project}，用不超过80字给出「最重要的三类测试」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w07 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是错误处理。针对{input.project}，用不超过80字给出「常见失败与恢复方式」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w08 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是同步与冲突。针对{input.project}，用不超过80字给出「多端修改同一任务时的规则」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w09 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是打包与发布。针对{input.project}，用不超过80字给出「单文件分发的做法」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w10 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是安全与权限。针对{input.project}，用不超过80字给出「需要防范的风险」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w11 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是性能。针对{input.project}，用不超过80字给出「启动与查询的优化点」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w12 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是文档。针对{input.project}，用不超过80字给出「用户最需要的一页说明」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w13 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是可观测性。针对{input.project}，用不超过80字给出「帮助排错的日志与诊断」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w14 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是验收标准。针对{input.project}，用不超过80字给出「可自动验证的三条标准」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w15 {
+    provider "deepseek-official"
+    model "deepseek-flash"
+    preset "temp"
+    temperature 0.2
+    maxTokens 160
+    timeout "120s"
+    budget 1
+    prompt "你是风险清单。针对{input.project}，用不超过80字给出「三个最大风险与缓解」的要点。只输出正文，不要调用工具。"
+  }
+
+  node w18 {
+    kind "shell"
+    machine "wsl"
+    timeout "60s"
+    command "cd /mnt/c/Users/zhang/Documents/deepseek-harness/default-workspace/vc-demo16 && for i in $(seq 1 40); do echo wsl:$i >> conflict.log; sleep 0.02; done; uname -a && wc -l conflict.log"
+  }
+
+  node winhb {
+    kind "shell"
+    timeout "60s"
+    command "cd /d C:\Users\zhang\Documents\deepseek-harness\default-workspace\vc-demo16 && for /l %i in (1,1,40) do @(echo win:%i>> conflict.log & ping -n 1 -w 20 127.0.0.1 >nul)"
+  }
+
+  node merge {
+    preset "temp"
+    provider "deepseek-official"
+    model "deepseek-flash"
+    maxTokens 300
+    timeout "120s"
+    join all
+    prompt "你是项目经理。把下面各角色要点合并成一份不超过150字的项目纲要，保留冲突之处并标注：{w02.output} {w04.output} {w05.output} {w06.output} {w08.output} {w09.output} {w10.output} {w11.output} {w12.output} {w13.output} {w14.output} {w15.output}"
+  }
+
+  node prep {
+    kind "shell"
+    machine "wsl"
+    command "rm -f /mnt/c/Users/zhang/Documents/deepseek-harness/default-workspace/vc-demo16/conflict.log && echo cleaned"
+  }
+  node check {
+    kind "shell"
+    machine "wsl"
+    join all
+    timeout "30s"
+    command "cd /mnt/c/Users/zhang/Documents/deepseek-harness/default-workspace/vc-demo16 && echo total=$(wc -l < conflict.log) win=$(grep -c ^win: conflict.log) wsl=$(grep -c ^wsl: conflict.log) && sort conflict.log | uniq -d | wc -l"
+  }
+
+  edge start -> flaky
+  edge flaky -> sig
+
+  edge sig -> w01 when not (input.signals contains "stop:1")
+  edge sig -> w02 when input.signals contains "start:2"
+  edge sig -> w03 when not (input.signals contains "stop:3")
+  edge sig -> w04 when not (input.signals contains "stop:04")
+  edge sig -> w05 when not (input.signals contains "stop:05")
+  edge sig -> w06 when not (input.signals contains "stop:06")
+  edge sig -> w07 when not (input.signals contains "stop:7")
+  edge sig -> w08 when not (input.signals contains "stop:8")
+  edge sig -> w09 when input.signals contains "start:9"
+  edge sig -> w10 when not (input.signals contains "stop:10")
+  edge sig -> w11 when not (input.signals contains "stop:11")
+  edge sig -> w12 when not (input.signals contains "stop:12")
+  edge sig -> w13 when not (input.signals contains "stop:13")
+  edge sig -> w14 when not (input.signals contains "stop:14")
+  edge sig -> w15 when not (input.signals contains "stop:15")
+  edge sig -> prep when input.signals contains "start:18" and input.project != ""
+  edge prep -> w18
+  edge prep -> winhb
+  edge w02 -> merge
+  edge w04 -> merge
+  edge w05 -> merge
+  edge w06 -> merge
+  edge w08 -> merge
+  edge w09 -> merge
+  edge w10 -> merge
+  edge w11 -> merge
+  edge w12 -> merge
+  edge w13 -> merge
+  edge w14 -> merge
+  edge w15 -> merge
+  edge w18 -> check
+  edge winhb -> check
+  edge merge -> check
+  edge check -> end
+}
