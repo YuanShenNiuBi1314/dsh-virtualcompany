@@ -1,10 +1,7 @@
 node_modules/
+rust/target/
 *.log
 .DS_Store
-.env
+runs/
 .test-tmp/
-coverage/
-dsh-virtualcompany-*.tgz
-core/
-target/
-*.tmp
+rust/tests/_state.json

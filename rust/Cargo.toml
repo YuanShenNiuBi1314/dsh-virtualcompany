@@ -1,0 +1,26 @@
+[package]
+name = "vcflow"
+version = "0.1.0"
+edition = "2021"
+description = "Virtual Company flow interpreter (vcflow): parse and run .vcwf workflow graphs"
+
+[lib]
+name = "vcflow"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vcflow"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny_http = "0.12"
+ureq = { version = "2", default-features = false, features = ["json"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

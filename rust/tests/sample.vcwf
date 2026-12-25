@@ -1,0 +1,24 @@
+workflow "demo" {
+  input brief = "做一个小工具"
+
+  node research {
+    prompt "调研：{input.brief}"
+    timeout 30s
+    retry 2
+  }
+
+  node design {
+    prompt "基于调研输出设计方案：{research.output}"
+    timeout 60s
+  }
+
+  node review {
+    prompt "独立评审并给出结论：{design.output}"
+    retry 1
+  }
+
+  edge start -> research
+  edge research -> design when research.ok
+  edge research -> research otherwise
+  edge design -> review
+}
