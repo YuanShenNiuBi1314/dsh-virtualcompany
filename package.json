@@ -1,6 +1,6 @@
 {
   "name": "dsh-virtualcompany-v2",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Virtual company v2 for DeepSeek Harness: a Rust workflow interpreter (.vcwf) that runs each node as a real DSH subagent, with an editable node-graph panel and a live task tab in the right sidebar.",
   "license": "MIT",

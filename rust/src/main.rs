@@ -316,17 +316,22 @@ fn dispatch_bridge(cfg: &BridgeCfg, call: BridgeCall, rt: &mut Runtime, now: u64
                 "attrs": attrs_to_json(&p.attrs),
             }),
         ),
-        BridgeCall::Cancel { node_id, attempt } => (
+        BridgeCall::Cancel {
+            run_id,
+            node_id,
+            attempt,
+        } => (
             "/bridge/node-cancel",
-            json!({"nodeId": node_id, "attempt": attempt}),
+            json!({"runId": run_id, "nodeId": node_id, "attempt": attempt}),
         ),
         BridgeCall::Inject {
+            run_id,
             node_id,
             attempt,
             text,
         } => (
             "/bridge/node-inject",
-            json!({"nodeId": node_id, "attempt": attempt, "text": text}),
+            json!({"runId": run_id, "nodeId": node_id, "attempt": attempt, "text": text}),
         ),
     };
 

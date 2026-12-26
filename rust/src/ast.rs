@@ -7,6 +7,7 @@ pub enum Lit {
     Str(String),
     Num(f64),
     Bool(bool),
+    Map(BTreeMap<String, Lit>),
 }
 
 impl Lit {
@@ -37,6 +38,9 @@ impl Lit {
             Lit::Str(s) => serde_json::Value::String(s.clone()),
             Lit::Num(n) => serde_json::json!(n),
             Lit::Bool(b) => serde_json::Value::Bool(*b),
+            Lit::Map(m) => serde_json::Value::Object(
+                m.iter().map(|(k, v)| (k.clone(), v.to_json())).collect(),
+            ),
         }
     }
 }
@@ -96,6 +100,7 @@ impl Expr {
                 }
             }
             Expr::Lit(Lit::Bool(b)) => b.to_string(),
+            Expr::Lit(Lit::Map(_)) => "{}".to_string(),
             Expr::Var(path) => path.join("."),
             Expr::Not(e) => format!("!({})", e.to_text()),
             Expr::Neg(e) => format!("-({})", e.to_text()),

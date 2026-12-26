@@ -1,0 +1,19 @@
+workflow "child" {
+  input name = "world"
+  input greeting = "hello"
+  input count = "1"
+
+  node stage {
+    kind "shell"
+    command "echo stage={input.count}"
+  }
+
+  node greet {
+    kind "shell"
+    command "echo {input.greeting} {input.name} {input.count}"
+  }
+
+  edge start -> stage
+  edge stage -> greet
+  edge greet -> end
+}

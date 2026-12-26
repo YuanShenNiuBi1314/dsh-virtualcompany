@@ -132,6 +132,14 @@ impl Parser {
                         }
                         let key_line = self.line();
                         let key = self.expect_ident()?;
+                        if key == "inputs" && self.is_punct("{") {
+                            if attrs.contains_key("inputs") {
+                                return Err(format!("line {key_line}: node '{id}' duplicate inputs block"));
+                            }
+                            let map = self.parse_inputs_block(&id, key_line)?;
+                            attrs.insert("inputs".into(), Lit::Map(map));
+                            continue;
+                        }
                         let val = match self.bump() {
                             Tok::Str(s) => Lit::Str(s),
                             Tok::Num(n) => {
@@ -222,6 +230,70 @@ impl Parser {
             }
         }
         Ok(Workflow { name, inputs, nodes, edges })
+    }
+
+    /// Parse the `{ key [=] value ... }` block after the `inputs` attribute
+    /// name. The caller has consumed `inputs` and the current token is `{`.
+    fn parse_inputs_block(&mut self, node_id: &str, key_line: usize) -> Result<BTreeMap<String, Lit>, String> {
+        self.bump(); // consume '{'
+        let mut map: BTreeMap<String, Lit> = BTreeMap::new();
+        loop {
+            self.skip_seps();
+            if self.is_punct("}") {
+                self.bump();
+                break;
+            }
+            if self.at_eof() {
+                return Err(format!(
+                    "line {key_line}: node '{node_id}' inputs missing closing '}}'"
+                ));
+            }
+            let key = self.expect_ident().map_err(|e| {
+                format!("line {key_line}: node '{node_id}' inputs: {e}")
+            })?;
+            if self.is_punct("=") {
+                self.bump();
+            }
+            let value = match self.peek().clone() {
+                Tok::Str(s) => {
+                    self.bump();
+                    Lit::Str(s)
+                }
+                Tok::Num(n) => {
+                    self.bump();
+                    Lit::Num(n)
+                }
+                Tok::Ident(w) if w == "true" => {
+                    self.bump();
+                    Lit::Bool(true)
+                }
+                Tok::Ident(w) if w == "false" => {
+                    self.bump();
+                    Lit::Bool(false)
+                }
+                Tok::Ident(w) => {
+                    self.bump();
+                    Lit::Str(w)
+                }
+                Tok::Punct(p) if p == "{" => {
+                    return Err(format!(
+                        "line {key_line}: node '{node_id}' inputs entry '{key}' cannot be nested"
+                    ))
+                }
+                other => {
+                    return Err(format!(
+                        "line {key_line}: node '{node_id}' inputs entry '{key}' expects a string, number, true/false, or identifier, got {other:?}"
+                    ))
+                }
+            };
+            if map.contains_key(&key) {
+                return Err(format!(
+                    "line {key_line}: node '{node_id}' duplicate inputs key '{key}'"
+                ));
+            }
+            map.insert(key, value);
+        }
+        Ok(map)
     }
 
     /// Used inside an edge statement: skip a same-line `;` but never a newline.
@@ -428,6 +500,46 @@ pub fn validate(wf: &Workflow) -> Result<(), String> {
         } else if node.prompt().trim().is_empty() {
             return Err(format!("line {}: node '{}' is missing prompt", node.line, node.id));
         }
+        if let Some(inputs) = node.attrs.get("inputs") {
+            if kind != "workflow" {
+                return Err(format!(
+                    "line {}: node '{}' inputs is only allowed on kind \"workflow\" nodes",
+                    node.line, node.id
+                ));
+            }
+            match inputs {
+                Lit::Map(map) => {
+                    for (key, value) in map {
+                        if !matches!(value, Lit::Str(_) | Lit::Num(_) | Lit::Bool(_)) {
+                            return Err(format!(
+                                "line {}: node '{}' inputs entry '{}' cannot be nested",
+                                node.line, node.id, key
+                            ));
+                        }
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "line {}: node '{}' inputs must be a block {{ key value ... }}",
+                        node.line, node.id
+                    ))
+                }
+            }
+        }
+        if let Some(output) = node.attrs.get("output") {
+            if kind != "workflow" {
+                return Err(format!(
+                    "line {}: node '{}' output is only allowed on kind \"workflow\" nodes",
+                    node.line, node.id
+                ));
+            }
+            if !matches!(output, Lit::Str(s) if !s.trim().is_empty()) {
+                return Err(format!(
+                    "line {}: node '{}' output must be a non-empty string",
+                    node.line, node.id
+                ));
+            }
+        }
         if let Some(join) = node.str_attr("join") {
             if join != "any" && join != "all" {
                 return Err(format!("line {}: node '{}' join must be any|all", node.line, node.id));
@@ -601,5 +713,204 @@ workflow "bad" {
 "#;
         let err = Parser::parse(empty).unwrap_err();
         assert!(err.contains("machine must be host|wsl|ssh:<host>"));
+    }
+
+    fn workflow_node_with_inputs(inputs: &str) -> String {
+        format!(
+            r#"
+workflow "parent" {{
+  node sub {{
+    kind "workflow"
+    workflow "sub.vcwf"
+    inputs {inputs}
+  }}
+  edge start -> sub
+  edge sub -> end
+}}
+"#
+        )
+    }
+
+    #[test]
+    fn parses_workflow_inputs_block() {
+        let src = r#"
+workflow "parent" {
+  node sub {
+    kind "workflow"
+    workflow "sub.vcwf"
+    output "summary"
+    inputs { a "x"; b = 2; c true; d ident
+      e "multi" }
+  }
+  edge start -> sub
+  edge sub -> end
+}
+"#;
+        let wf = Parser::parse(src).unwrap();
+        let node = wf.node("sub").unwrap();
+        assert_eq!(node.str_attr("output"), Some("summary"));
+        match node.attrs.get("inputs") {
+            Some(Lit::Map(map)) => {
+                assert_eq!(map.len(), 5);
+                assert_eq!(map.get("a"), Some(&Lit::Str("x".into())));
+                assert_eq!(map.get("b"), Some(&Lit::Num(2.0)));
+                assert_eq!(map.get("c"), Some(&Lit::Bool(true)));
+                assert_eq!(map.get("d"), Some(&Lit::Str("ident".into())));
+                assert_eq!(map.get("e"), Some(&Lit::Str("multi".into())));
+            }
+            other => panic!("expected inputs map, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn rejects_duplicate_inputs_key() {
+        let err = Parser::parse(&workflow_node_with_inputs(r#"{ a "x"; a "y" }"#)).unwrap_err();
+        assert!(err.contains("node 'sub'"), "{}", err);
+        assert!(err.contains("duplicate inputs key 'a'"), "{}", err);
+    }
+
+    #[test]
+    fn rejects_nested_inputs_entry() {
+        let err = Parser::parse(&workflow_node_with_inputs(r#"{ a { b "c" } }"#)).unwrap_err();
+        assert!(err.contains("node 'sub'"), "{}", err);
+        assert!(err.contains("entry 'a' cannot be nested"), "{}", err);
+    }
+
+    #[test]
+    fn rejects_inputs_missing_closing_brace() {
+        let src = r#"
+workflow "parent" {
+  node sub {
+    kind "workflow"
+    workflow "sub.vcwf"
+    inputs { a "x"
+"#;
+        let err = Parser::parse(src).unwrap_err();
+        assert!(err.contains("node 'sub'"), "{}", err);
+        assert!(err.contains("inputs missing closing '}'"), "{}", err);
+    }
+
+    #[test]
+    fn rejects_duplicate_inputs_block() {
+        let src = r#"
+workflow "parent" {
+  node sub {
+    kind "workflow"
+    workflow "sub.vcwf"
+    inputs { a "x" }
+    inputs { b "y" }
+  }
+  edge start -> sub
+  edge sub -> end
+}
+"#;
+        let err = Parser::parse(src).unwrap_err();
+        assert!(err.contains("line"), "{}", err);
+        assert!(err.contains("node 'sub' duplicate inputs block"), "{}", err);
+    }
+
+    #[test]
+    fn rejects_inputs_on_non_workflow_node() {
+        let src = r#"
+workflow "parent" {
+  node a {
+    prompt "hi"
+    inputs { x "y" }
+  }
+  edge start -> a
+  edge a -> end
+}
+"#;
+        let err = Parser::parse(src).unwrap_err();
+        assert!(err.contains("node 'a'"), "{}", err);
+        assert!(err.contains("inputs is only allowed on kind \"workflow\" nodes"), "{}", err);
+    }
+
+    #[test]
+    fn rejects_inputs_that_is_not_a_block() {
+        let src = r#"
+workflow "parent" {
+  node sub {
+    kind "workflow"
+    workflow "sub.vcwf"
+    inputs "x"
+  }
+  edge start -> sub
+  edge sub -> end
+}
+"#;
+        let err = Parser::parse(src).unwrap_err();
+        assert!(err.contains("node 'sub'"), "{}", err);
+        assert!(err.contains("inputs must be a block"), "{}", err);
+    }
+
+    #[test]
+    fn rejects_bad_workflow_output() {
+        let empty = r#"
+workflow "parent" {
+  node sub {
+    kind "workflow"
+    workflow "sub.vcwf"
+    output "   "
+  }
+  edge start -> sub
+  edge sub -> end
+}
+"#;
+        let err = Parser::parse(empty).unwrap_err();
+        assert!(err.contains("node 'sub'"), "{}", err);
+        assert!(err.contains("output must be a non-empty string"), "{}", err);
+
+        let non_string = r#"
+workflow "parent" {
+  node sub {
+    kind "workflow"
+    workflow "sub.vcwf"
+    output 3
+  }
+  edge start -> sub
+  edge sub -> end
+}
+"#;
+        let err = Parser::parse(non_string).unwrap_err();
+        assert!(err.contains("node 'sub'"), "{}", err);
+        assert!(err.contains("output must be a non-empty string"), "{}", err);
+
+        let non_workflow = r#"
+workflow "parent" {
+  node a {
+    prompt "hi"
+    output "x"
+  }
+  edge start -> a
+  edge a -> end
+}
+"#;
+        let err = Parser::parse(non_workflow).unwrap_err();
+        assert!(err.contains("node 'a'"), "{}", err);
+        assert!(err.contains("output is only allowed on kind \"workflow\" nodes"), "{}", err);
+    }
+
+    #[test]
+    fn validates_nested_inputs_on_hand_built_workflow() {
+        let mut attrs = BTreeMap::new();
+        attrs.insert("kind".into(), Lit::Str("workflow".into()));
+        attrs.insert("workflow".into(), Lit::Str("sub.vcwf".into()));
+        let mut inner = BTreeMap::new();
+        inner.insert("x".into(), Lit::Str("y".into()));
+        let mut map = BTreeMap::new();
+        map.insert("outer".into(), Lit::Map(inner));
+        attrs.insert("inputs".into(), Lit::Map(map));
+        let wf = Workflow {
+            name: "parent".into(),
+            inputs: Vec::new(),
+            nodes: vec![NodeDef { id: "sub".into(), attrs, line: 7 }],
+            edges: vec![
+                EdgeDef { from: "start".into(), to: "sub".into(), guard: None, otherwise: false, line: 8 },
+                EdgeDef { from: "sub".into(), to: "end".into(), guard: None, otherwise: false, line: 9 },
+            ],
+        };
+        let err = validate(&wf).unwrap_err();
+        assert!(err.contains("line 7: node 'sub' inputs entry 'outer' cannot be nested"), "{}", err);
     }
 }

@@ -105,32 +105,43 @@ workflow "build-a-thing" {
 4. 面板 UI（SVG 节点图 + 澄清选择框）。
 5. 测试 + 打包 + 发布准备。
 
-## 5. 实现现状（2026-12-24）
+## 5. 实现现状（2026-12-24，2026-12-26 补充子工作流）
 
 已从「草案」落地为可运行插件，目录即本仓库（`virtualcompany-v2/`）：
 
-- **Rust 解释器** `rust/`（crate 名 `vcflow`，15 个单测）：`.vcwf` 语法（node / edge / when / otherwise / retry / join / timeout / backoff / preset / provider / model / temperature / maxTokens / kind agent|workflow|shell）；表达式（`node.ok`、`node.failed`、`node.running`、`node.skipped`、`node.attempts`、`input.x`、`env.X`、and/or/not/比较/contains/+-、`nodes.<id>.output` 与 `node.<id>.output` 别名）；`{expr}` 模板；边触发时机为 start / 节点结束。
+- **Rust 解释器** `rust/`（crate 名 `vcflow`，27 个 `#[test]` 单测）：`.vcwf` 语法（node / edge / when / otherwise / retry / join / timeout / backoff / preset / provider / model / temperature / maxTokens / kind agent|workflow|shell，以及 workflow 节点的 `workflow` / `inputs { ... }` / `output`）；表达式（`node.ok`、`node.failed`、`node.running`、`node.skipped`、`node.attempts`、`input.x`、`env.X`、and/or/not/比较/contains/+-、`nodes.<id>.output` 与 `node.<id>.output` 别名）；`{expr}` 模板；边触发时机为 start / 节点结束。
+- **子工作流语法与模板**：`parser.rs` 解析 `inputs` 块（可选 `=`，字符串/数字/布尔/裸标识符，换行或 `;` 分隔，禁止嵌套与重复键）与 `output`，校验其仅用于 `kind "workflow"` 节点；`runtime.rs` 的 `start_node` 在发 bridge 前渲染 `workflow`、`output` 及 `inputs` 的字符串值（数字/布尔原样），`graph_json` 把 `inputs` 输出为对象。`BridgeCall::Cancel`/`Inject` 的载荷新增 `runId`，使 bridge 能按运行路由取消/注入。
 - **解释器协议**：`vcflow run <file> --listen 127.0.0.1:0 --token T --bridge URL --bridge-token T`，stdout 输出 ready JSON；HTTP `/status /graph /health /control /callback /input /shutdown`；`/control` 支持 `pause|resume|skip|retry|kill|inject|setNode|setInput`。解释器不持有模型，子代理执行由 JS 桥接完成（回调 `/callback {nodeId, attempt, ok, output, error}`）。
 - **JS 接口层** `lib/`：
   - `agents.js`：`presetFor`（owner/resident→standard，temp→minimal，ptc/cordis 保留）、`agentOptionsFor`（provider/model 解析，支持 `provider/model` 简写）、`defaultSelection`（沿用宿主默认模型）、`startNode`（DSH `subagents.startActivation`，`delivery:'caller'`，失败回退 standard，结果映射 stopReason/diagnostic）、`startShell`（host / WSL2 / `machine "ssh:<host>"`，纯函数 `shellSpawnSpec` 可单测；WSL 与 ssh 都用 base64 传脚本避开 CLI 重新拼接）、`estimateUsage`（无 usage 时用长度估算）。
   - `interpreter.js`：`InterpreterRun`（spawn/ready/轮询/HTTP 调用/退出清理）。
-  - `run-manager.js`：桥接 HTTP 服务（127.0.0.1 随机端口 + token）、节点状态映射到 `snapshot`、`start/stop/control/input/snapshot/persistState`；启动前调 `quota.check()`，超预算拒绝并返回 `budget` 提示；节点结束调 `quota.record()`（成功/失败/异常都记账）；每次状态变化写 `runs/<runId>.json`。
+  - `run-manager.js`：桥接 HTTP 服务（127.0.0.1 随机端口 + token）、节点状态映射到 `snapshot`、`start/stop/control/input/snapshot/persistState`；启动前调 `quota.check()`，超预算拒绝并返回 `budget` 提示；节点结束调 `quota.record()`（成功/失败/异常都记账）；每次状态变化写 `runs/<runId>.json`。根/子运行注册表、bridge 按 `runId` 路由、单一定时器轮询与子运行生命周期见「子工作流运行」。
   - `owner.js`：负责人真实 DSH 会话（`sessionController.create({agentPreset:'ptc'})`，若宿主拒绝该预设自动回退 `standard`；负责人的连续感来自持久化 sessionId，后续消息注入同一会话）。`send` 发消息并轮询 `wait`；`readHistory` 从事件流提取 user/assistant 消息。
   - `clarify.js`：澄清选择框存储（`<home>/virtualcompany-v2/clarify/`），round 状态 pending/answered，选项可带 recommended，支持一键全部通过推荐项。
   - `quota.js`：每周预算 + 记账（`quota.json`，ISO 周切周清零，80% 命中/20% 未命中缓存计价，未知模型 priced=false 金额 0，`check()` 熔断）。
   - `provider-intel.js`：`providers/<id>.md` 情报卡（list/read/save/refresh：refresh 用宿主 `llm` 服务给缺失 provider 生成含模型清单的骨架卡）。
-  - `workflows.js`：`<home>/virtualcompany-v2/workflows/` 的读写/校验（`virtualcompany_v2_workflow`），节点图 `graph` 输出。
+  - `workflows.js`：`<home>/virtualcompany-v2/workflows/` 的读写/校验（`virtualcompany_v2_workflow`），节点图 `graph` 输出；`resolveChildWorkflow(home, parentFile, spec)` 解析子工作流（相对父工作流目录、自动补 `.vcwf`、拒绝绝对路径与越出 workflows 根、realpath 复核符号链接）。
   - `api.js`（`/virtualcompany-v2/api/*`）：`panel, workflows, workflow, validate, run, status, control, input, inject, stop, clarify(+ask/answer/close), owner(+messages/start/send/wait/reset), quota(GET/POST), providers(GET/POST)`。
   - `tools.js`：`virtualcompany_v2_{status,workflow,run,control,models,owner,clarify,quota,provider}` 9 个工具。
 - **面板** `client.js`（左栏「虚拟公司」，`slots.inject('sidebar.panellist')`）：顶部工作目录 + 流程输入 + 运行/暂停/继续/停止；tab：负责人（聊天）/ 配额（预算、进度条、最近记账、Provider 情报卡编辑）/ 澄清（选择卡 + 一键全部通过）/ 节点图（可拖拽缩放、加节点、加连线、右键编辑、草稿保存）/ 流程源码 / 事件。
 - **多模型**：`virtualcompany_v2_models`（list / register OpenAI-compatible provider（Ollama / llama.cpp）/ allowModels）已真机验证：`deepseek-v4-pro`、`deepseek-flash`、Ollama `qwen3:8b` 共同跑 multi-model 工作流，merge 汇总成功。
 - **综合 demo**：`demo16.vcwf`（16 子代理/角色 + 信号 start:2,9,18 / stop:1,3,7 + flaky 重试 + WSL2/Windows 写同一文件 `conflict.log` 观测冲突，实测 80 行丢一行为「互相打架」证据），一次性完成约 67 秒；详见 README 实测记录。
-- **测试**：`node --test tests/*.test.mjs` = clarify 5 + graph-editor 2 + quota 5 = 12 项；`cargo test --release` 14 项；`node tests/smoke.mjs` 通过（子进程间协议 smoke）。
+- **测试**：`node --test tests/*.test.mjs` 共 13 个测试文件（约 61 个 `test()` 用例），覆盖 clarify、graph-editor、quota、pacing、provider-pacing、messages、message-tool、machines、agents、agent-view、syntax-cli、workflow-paths 与 `tests/workflow-node.test.mjs`（7 项：输入继承/覆盖、output 指定、失败与 endReached、路径逃逸/缺失、深度/循环、取消级联）；`cargo test --release` 有 27 个 Rust 单测；另有 `node tests/smoke.mjs`（子进程间协议 smoke）。
 - **GitHub**：PR https://github.com/YuanShenNiuBi1314/dsh-virtualcompany/pull/1 （分支 `v2-reboot`）。
+
+### 子工作流运行（`kind "workflow"`）
+
+- **注册表**：`lib/run-manager.js` 用 `runs: Map<runId, Run>` 管理当前根运行和全部后代；`rootRunId` 指向当前根，`lastRun` 保留最近结束的根，`pollTimer` 是单一定时器。`activeRoot()` 返回当前根；`findRun(runId)` 对非空 runId 精确查找（找不到返回 null，不回退根），空/缺省回退当前根。每个 `Run` 记录 `runId, parentRunId, parentNodeId, parentNodeKey, depth, name, file/rel/filePath, ancestorFiles/ancestorRels, cwd, graph/source, state, interp, events, children: Map<nodeId#attempt, ChildRecord>, pollInFlight, done, endReason`；`ChildRecord` 记录 `key, nodeId, attempt, childRunId, file, output, childRun, cancelled, settled`。
+- **bridge 按 runId 路由**（`handleBridge`）：`node-start` 用 `findRun(payload.runId)` 找到目标 run，要求存在、未结束且 runId 匹配，否则 409 `run not active`；事件 push 后立即 200，`attrs.kind === "workflow"` 走 `startWorkflowNode`（不进 `agentRunner`），其余节点沿用 `agentRunner`。`node-cancel` 若在目标 run 的 `children` 中找到 `nodeId#attempt`，递归取消子树，否则委托 `agentRunner.cancelNode(..., runId)`；`node-inject` 对 workflow 子节点返回 `delivered:false`。载荷：`{runId, nodeId, attempt, prompt, attrs}`，`attrs.inputs` 为对象，`workflow`/`output` 与字符串输入已渲染。
+- **启动**：`startWorkflowNode` 同步登记 record 并 emit `child.started` → 深度检查（`createRunManager({ maxWorkflowDepth = 4 })`，非法值回退 4）→ `resolveChildWorkflow` → 祖先 realpath 环检测（Windows 忽略大小写）→ 解析读取子工作流 → `buildChildInputs`（先 best-effort 取父最新 `/status`，继承父 `state.inputs` 的全部字符串值，再用 `attrs.inputs` 覆盖，数字/布尔字符串化）→ 创建子 Run 入表 → spawn 子解释器（同一 bridge 地址与 bridge token、独立 `runId`、`cwd: parentRun.cwd`、`maxConcurrency: parentRun.maxConcurrency`、不传 `--state`、通过 `--input k=v` 传合并输入）→ 等待 ready（10s 超时）。每个 `await` 后检查取消/父结束，避免取消后继续启动。
+- **轮询**：单一定时器（默认 700ms，`pollIntervalMs`）对 `runs` 中所有活动 run 调 `/status`，更新 `run.state` 并 `persistState`；`pollInFlight` 防止重入。根运行 finished 时 `finishRoot`（先取消后代，再 finalize、记录 `lastRun`、清 `rootRunId`，表空则停轮询）；子运行 finished 时校验 `state.run.finished === true && endReached > 0`，按 `output` 属性取节点输出（为空或不存在则失败），否则把 `edge.end` 来源节点汇总成 `## <id>\n<output>`。成功 emit `child.finished {ok:true}` 并回调父 `/callback`；失败 emit `ok:false`。子进程提前退出由 `onChildExit` 归类为完成或失败。
+- **生命周期与清理**：`finalizeRun` 是统一清理点：幂等置 `done`、移出 `runs`、异步写状态、`agentRunner.cancelRun(runId)` 清理该 run 的全部活动 shell/子代理、未退出则 `kill()` 解释器。`failChild` / `completeChild` 用 `settled` 守卫防重复回调；`cancelChildTree` 递归取消后代、杀子解释器、发 `child.finished(ok:false, ...cancelled)`，且不回调父解释器。根 `control({op:'kill'})` 无 node 时走 `finishRoot(run,'killed')` 级联整棵树；带 node 的 kill 交给解释器，最终经 bridge 的 `node-cancel` 取消子树。`dispose` 停轮询、取消全部子树、关闭根解释器与 bridge。父运行 pause 不暂停子运行；`sendToNode` / 带节点的 `control` 只作用于当前根运行的节点。
+- **持久化**：JS `persistState` 写 `runs/<runId>.json`，内容为 `{ runId, parentRunId, parentNodeId, name, cwd, savedAt, state }`；根运行的 `parentRunId`/`parentNodeId` 为 `null`，子运行记录父 `runId` 与父 workflow 节点 id。子运行不传 `--state`，只由 JS 写；根运行仍保留 Rust `--state` 与 JS 双写（既有行为）。
+- **已知边界**：输入继承与父状态刷新之间有竞态窗口；默认输出受解释器 500 条事件上限影响；无嵌套进程全局上限；workflow 节点上的 `cwd` 不生效（子运行用父 run 的 `cwd`）；向 workflow 子节点注入不投递。
 
 ### 与需求 m07416/m07445 的对照（截至 2026-12-24）
 
-已落地：消息走 DSH 原生子代理；Rust 解释器独立语法；节点图可渲染/可拖动/可编辑/人审后执行；澄清选择框（含一键全部通过）；配额（真实上限 + 记账）与 Provider 情报卡；多机协作的远程重任务（shell 节点的 `machine "wsl"` 与 `machine "ssh:<host>"` + 解释器可预编译 Linux 二进制；未做跨机注册/调度界面）；多模型（含 Ollama/llama.cpp 注册）；WSL2 + Windows 并行 demo 与冲突观测；角色令牌视图 `/virtualcompany-v2/api/agent/view`（`NBmanager`=负责人可看配额，`worker`=员工只看状态/澄清/未读消息，错误令牌 401）；面板「消息」页 + `virtualcompany_v2_message` 工具（子代理→用户 DM 落盘 `messages.json`，节点消息经宿主原生 `subagents.sendMessage` 注入）。已做：预算配速（`lib/pacing.js`：按最近账本平均节点花费限制并发，预算耗尽拒绝启动；未做按 provider 限速间隔/429 退避）；已做：解释器语法系统测试（`tests/syntax-cli.test.mjs` 调用真实 Rust 二进制；Rust 单测 15 项，含 `machine "ssh:<host>"` 解析校验）；未做：跨机注册调度界面；角色 token 目前仅用于只读视图（不含操作权限）。
+已落地：消息走 DSH 原生子代理；Rust 解释器独立语法；节点图可渲染/可拖动/可编辑/人审后执行；澄清选择框（含一键全部通过）；配额（真实上限 + 记账）与 Provider 情报卡；多机协作的远程重任务（shell 节点的 `machine "wsl"` 与 `machine "ssh:<host>"` + 解释器可预编译 Linux 二进制；未做跨机注册/调度界面）；多模型（含 Ollama/llama.cpp 注册）；WSL2 + Windows 并行 demo 与冲突观测；角色令牌视图 `/virtualcompany-v2/api/agent/view`（`NBmanager`=负责人可看配额，`worker`=员工只看状态/澄清/未读消息，错误令牌 401）；面板「消息」页 + `virtualcompany_v2_message` 工具（子代理→用户 DM 落盘 `messages.json`，节点消息经宿主原生 `subagents.sendMessage` 注入）。已做：预算配速（`lib/pacing.js`：按最近账本平均节点花费限制并发，预算耗尽拒绝启动；未做按 provider 限速间隔/429 退避）；已做：解释器语法系统测试（`tests/syntax-cli.test.mjs` 调用真实 Rust 二进制；Rust 单测 27 项，含 `machine "ssh:<host>"` 解析校验）；未做：跨机注册调度界面；角色 token 目前仅用于只读视图（不含操作权限）。
 
 仍未做 / 已知缺口：
 1. 负责人预设：按用户要求用 `ptc` 创建 + 持久 sessionId 实现连续对话（已实测创建成功）；子代理常驻用 standard、临时工用 minimal（`presetFor`）。
@@ -139,4 +150,4 @@ workflow "build-a-thing" {
 4. 工作流 token 体系（每个流程/节点独立 token、静默日志权限）：控制端点用本地随机 token 鉴权，但没有按流程/角色签发 token。
 5. 余额/配额配速：已实现周预算熔断 + 记账 + 80/20 计价；没有自动按余额/限速计算并发节奏（parity 任务待做）。
 6. 所有节点可编辑 + 节点状态由主管 AI 直接读写 + 命令行 `dsh vc`：主要通过工具/API 完成，未做独立 CLI 入口。
-7. 测试缺口：解释器语法测试已有 14 项但覆盖不全；真实多机/长流程回归未做；owner 会话回归未纳入自动测试。
+7. 测试缺口：解释器语法测试已有 27 项但覆盖不全；真实多机/长流程回归未做；owner 会话回归未纳入自动测试。

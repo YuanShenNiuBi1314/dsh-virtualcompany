@@ -1,0 +1,17 @@
+workflow "parent" {
+  input name = "docs"
+
+  node child {
+    kind "workflow"
+    workflow "child"
+    inputs {
+      name = "{input.name}"
+      greeting "hi"
+      count 3
+    }
+    output "greet"
+  }
+
+  edge start -> child
+  edge child -> end
+}

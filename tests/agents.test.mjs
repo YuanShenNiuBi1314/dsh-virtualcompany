@@ -96,3 +96,53 @@ test('concurrent runs with the same nodeId#attempt do not collide on inject', as
   assert.equal(await runner.injectNode('n1', 1, 'still here', 'runB'), true)
   await runner.dispose()
 })
+
+test('cancelRun during pending startActivation interrupts/disposes and never calls back', async () => {
+  const { createAgentRunner } = await import('../lib/agents.js')
+  let resolveActivation
+  let resolveResult
+  const calls = { interrupt: 0, dispose: 0 }
+  const fakeCtx = {
+    get(name) {
+      if (name === 'agents') {
+        return { create: async () => ({ agent: { id: 'parent-1' }, dispose: () => {} }) }
+      }
+      if (name === 'subagents') {
+        return {
+          startActivation: () => new Promise(resolve => { resolveActivation = resolve }),
+          interrupt: () => { calls.interrupt += 1 },
+          sendMessage: async () => {},
+        }
+      }
+      return undefined
+    },
+  }
+  const runner = createAgentRunner(fakeCtx)
+  const results = []
+  const started = runner.startNode({
+    runId: 'r',
+    nodeId: 'slow',
+    attempt: 1,
+    prompt: 'p',
+    attrs: { kind: 'agent' },
+    onResult: result => results.push(result),
+  })
+  for (let i = 0; i < 200 && resolveActivation === undefined; i++) {
+    await new Promise(resolve => setTimeout(resolve, 1))
+  }
+  assert.notEqual(resolveActivation, undefined)
+  // The placeholder must already be visible to cancelRun while activation is pending.
+  assert.equal(await runner.cancelRun('r'), 1)
+  resolveActivation({
+    childId: 'child-1',
+    result: new Promise(resolve => { resolveResult = resolve }),
+    dispose: async () => { calls.dispose += 1 },
+  })
+  await started
+  assert.equal(calls.interrupt, 1)
+  assert.equal(calls.dispose, 1)
+  resolveResult({ ok: true, finalText: 'late' })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(results.length, 0)
+  await runner.dispose()
+})

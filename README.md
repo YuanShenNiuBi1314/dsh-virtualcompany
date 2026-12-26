@@ -2,7 +2,7 @@
 
 DeepSeek Harness 插件：用 `.vcwf` 工作流把任务编排成一张节点图，每个节点由**真实的 DSH 子智能体**执行；解释器是独立语法的 **Rust** 程序（`vcflow`），JS 只做接口层。这是对 v1 的完全重写（v1 的会议/派工/消息队列全部删除，改为 DSH 原生管线 + 节点图工作流）。
 
-> 状态：实验性（0.1.0），Windows 优先，WSL/Linux 同样可用（自行编译或用 `bin/vcflow`）。不支持 macOS。
+> 状态：实验性（0.2.0），Windows 优先，WSL/Linux 同样可用（自行编译或用 `bin/vcflow`）。不支持 macOS。
 
 ## 架构
 
@@ -15,7 +15,7 @@ virtualcompany-v2/
     agents.js         包装 DSH agents/subagents 服务（创建父会话、每个节点起一个真实子代理）
     interpreter.js    spawn bin/vcflow[.exe]，通过本地 HTTP 通信
     workflows.js      工作流文件存取（~/.dsh/virtualcompany-v2/workflows）
-    run-manager.js    运行生命周期 + bridge（节点回调 / 状态持久化）
+    run-manager.js    运行生命周期（根/子运行注册表、轮询）+ bridge（按 runId 路由节点回调与子运行）
     api.js            /virtualcompany-v2/api/* 路由
     tools.js          对外工具定义
   rust/               vcflow 解释器（lexer / parser / runtime / HTTP 服务）
@@ -27,7 +27,7 @@ virtualcompany-v2/
 1. 面板或工具把 `.vcwf` 交给 Rust `vcflow` 解析成图；
 2. `vcflow` 按边和表达式调度节点，遇到 `agent` 节点就向 JS 的 bridge 发 `/bridge/node-start`；
 3. JS 通过 DSH 宿主 `agents.create` + `subagents.startActivation` 起一个真实子会话，把节点 prompt 交给它；
-4. 子代理结束后 JS 回调 `vcflow` 的 `/callback`，解释器继续调度下一批节点；
+4. 子代理结束后 JS 回调 `vcflow` 的 `/callback`，解释器继续调度下一批节点；`kind "workflow"` 节点会再启动一个子 `vcflow` 运行，子运行结束后把输出回调给父解释器；
 5. 节点状态、事件、产物由 `vcflow` 的 HTTP API 返回，面板与右侧「任务」页签实时渲染；状态同时写入 `~/.dsh/virtualcompany-v2/runs/<runId>.json`。
 
 ## 安装（当前：本地挂载）
@@ -122,11 +122,14 @@ workflow "demo" {
 | `reasoning` | 传给 DSH AgentOptions 的 `reasoningEffort`（如 `high`） |
 | `maxTokens` | 最大输出 token（数值） |
 | `temperature` | 0 ~ 2 |
-| `timeout` | `30s` / `500ms` / `2m` / `1h` |
-| `retry` | 失败/被拒后的重试次数（非负整数） |
+| `timeout` | `30s` / `500ms` / `2m` / `1h`；`workflow` 节点到点会取消整个子运行 |
+| `retry` | 失败/被拒后的重试次数（非负整数）；`workflow` 节点每次重试都会启动新的子运行 |
 | `backoff` | 重试前等待时长（`5s` / `500ms` / `2m`），到点后才重新入队；不写则立即重试 |
 | `join` | `all`（等所有入边来源到达）或 `any`（任一到达） |
-| `kind` | 默认 `agent`；`workflow` 表示子工作流（配合 `workflow "path"`）；`shell` 表示命令节点（配合 `command`，不走模型） |
+| `kind` | 默认 `agent`；`workflow` 表示子工作流（配合 `workflow` / `inputs` / `output`，见「子工作流节点」）；`shell` 表示命令节点（配合 `command`，不走模型） |
+| `workflow` | `kind "workflow"` 的子工作流路径：相对当前工作流文件所在目录解析，必须留在 workflows 目录内；省略 `.vcwf` 时自动补全 |
+| `inputs { ... }` | `kind "workflow"` 的子运行输入覆盖块（可选 `=`，字符串/数字/布尔/裸标识符，字符串值支持模板渲染）；仅 workflow 节点可用 |
+| `output` | `kind "workflow"`：指定取子工作流某个节点的输出，如 `output "summary"`；不写则汇总所有指向 `end` 的节点 |
 | `command` | `kind "shell"` 时执行命令；支持 `{input.x}` / `{node.output}` 模板（由解释器渲染） |
 | `machine` | `shell` 节点的运行位置：`host`（默认，Windows 用 cmd / Linux 用 bash）、`wsl`（`wsl.exe -d <distro> -- bash -lc <command>`）或 `ssh:<host>`（通过 `ssh -o BatchMode=yes <host> "echo <base64> \| base64 -d \| bash"` 把命令送到另一台机器；需要预先配好免密登录） |
 | `distro` | `machine "wsl"` 时的发行版，默认 `Ubuntu` |
@@ -163,6 +166,104 @@ node wsl_test {
 ```
 
 `kind "shell"` 的节点不调用任何模型：它由 JS 监听层直接 spawn 命令（Windows 上 host 走 `cmd.exe /d /s /c`，WSL 走 `wsl.exe -d Ubuntu -- bash -lc`，Linux 走 `bash -lc`，`machine "ssh:<host>"` 走本机 `ssh -o BatchMode=yes <host>` 并传 base64 编码的脚本；可用 `remoteShell` 指定远端 shell），退出码 0 视为成功、否则失败，stdout 作为节点输出、stderr 作为错误；`timeout` 到点会取消并终止子进程。适合把编译/测试/本地模型这类重任务放到 WSL 或 Linux 主机上，与 Windows 上的 agent 节点并行运行。`demo16.vcwf` 内含一个完整示例：16 个子智能体协作 + 信号触发（`start:2 start:9 start:18 stop:1 stop:3 stop:7`）+ Windows/WSL 同时写同一文件的冲突观测。
+
+### 子工作流节点（`kind "workflow"`）
+
+一个节点可以引用另一个 `.vcwf` 工作流，把它作为一次子运行执行，支持多层嵌套。子运行有自己的 `vcflow` 进程和 runId，但复用父运行的 bridge 服务（同一地址与 bridge token）、工作目录和 `maxConcurrency`。`workflow` 节点上的 `cwd` 不会改变子运行目录：子运行继承的是父运行启动时的 `cwd`（面板/工具的 `cwd`，默认当前会话工作目录）。可运行示例见 [`examples/workflow-kind/parent.vcwf`](examples/workflow-kind/parent.vcwf) 与 [`examples/workflow-kind/child.vcwf`](examples/workflow-kind/child.vcwf)。
+
+**路径解析**
+
+- `workflow "child"` 相对**父工作流文件所在目录**解析（不是进程 cwd），并自动补 `.vcwf`；`workflow "sub/build"` 解析为同目录下的 `sub/build.vcwf`。
+- 子工作流必须位于 workflows 根目录（`~/.dsh/virtualcompany-v2/workflows/`）内。绝对路径（含 Windows 盘符、UNC）、`..` 越界以及指向目录外的符号链接都会被拒绝；根内的 `a/../b` 和子目录允许。
+- 路径为空、越界、缺失、不是普通文件或读取失败都会让节点失败，错误统一带 `childRunId=<id>: ` 前缀。
+
+**输入继承与覆盖**
+
+- 子运行先继承父运行当前的全部字符串输入，包括工作流 `input` 默认值和启动时传入的覆盖值，不按子工作流是否声明过滤。子工作流自己声明的 `input` 默认值只在父运行没有传入同名键时生效。
+- `inputs { ... }` 再逐键覆盖，例如 `inputs { name = "{input.name}"; greeting "hi"; count 3 }`。等号可选，条目可用换行或 `;` 分隔；值可以是字符串、数字、`true`/`false` 或裸标识符（按字符串处理），不支持嵌套对象。键不能为空或包含 `=`；值可以包含 `=`。
+- `inputs` 里的字符串值（以及 `workflow`、`output`）在启动子运行前由解释器做 `{...}` 模板渲染；数字和布尔原样传入，子运行内以字符串使用。合并后的输入通过 `--input k=v` 传给子解释器，`inputs` 块覆盖继承值。
+- 启动前会 best-effort 刷新一次父 `/status` 再取输入，但并发变更仍有时间窗。
+
+**输出与成功判定**
+
+- 写 `output "nodeId"` 时取子工作流中该节点的 `output` 作为父节点输出；模板渲染后节点 id 为空，或子工作流里找不到该节点，都会让节点失败。
+- 不写 `output` 时，默认输出**只汇总指向 `end` 的边（`edge.end` 事件）的来源节点**，格式为 `## <nodeId>` 加换行和节点输出，多个节点之间空一行；没有指向 `end` 的边时输出为空。解释器只保留最近 500 条事件，长流程/循环可能丢掉早期 `edge.end`，此时建议显式写 `output`。
+- 子运行成功严格按 `state.run.finished === true && state.run.endReached > 0` 判定。子流程内部某个节点失败但仍有边到达 `end`，子运行仍算成功；未到达 `end`（包括子进程异常退出）则父节点失败，错误如 `child workflow finished without reaching end (endReached=0)`。
+
+**失败与错误**
+
+- 启动期常见错误原因（最终 `error` 为 `childRunId=<id>: <reason>`）：
+  - 路径：`workflow path is empty`、`workflow path must be relative to the parent workflow directory: <raw>`、`workflow path escapes the workflows directory: <raw>`、`workflow file not found: <rel>`、`workflow file is not a regular file: <rel>`
+  - 读取/解析：`cannot read workflow file '<rel>': <msg>`、`workflow parse failed: <parser error>`
+  - 输入：`workflow inputs must be an object`、`workflow inputs.<k> must be string, number or boolean`、`input name must not be empty`、`input name '<k>' contains '='`
+  - 输出：`output must not be empty after template rendering`、`output node '<target>' not found in child workflow`
+  - 嵌套：`workflow nesting depth <n> exceeds limit <max>`、`workflow recursion cycle: <a -> b -> a>`
+- 子解释器 ready 超时（10s）报 `child interpreter not ready within 10s`；子进程提前退出报 `child interpreter exited before finishing (exit <code>)` 或 `child interpreter error: <msg>`。
+- 失败会按父节点自己的 `retry` / `backoff` 重试；每次重试启动新的子运行并生成新的 `childRunId`。`timeout` 到点会取消子运行，父节点按失败处理。
+
+**嵌套、循环与取消**
+
+- 嵌套深度默认上限为 **4**（根为 0，每进入一层子工作流加 1；超过报 `workflow nesting depth <n> exceeds limit 4`）。
+- 启动前用子工作流的真实路径与所有祖先文件比较（Windows 忽略大小写），发现引用祖先即报 `workflow recursion cycle: root.vcwf -> a.vcwf -> root.vcwf`。
+- 父节点被 kill/timeout、重试替换、根运行 kill（不带节点）或管理器 `dispose` 时，取消会级联到整棵子树：标记取消、取消该子运行中活动的 shell/子代理、终止子解释器，并向父运行发出 `child.finished {ok:false, error:"...cancelled"}`。取消后不再向父解释器回调结果。
+- 父运行 `pause` 不会暂停子运行；`sendToNode` 和带节点的 `control` 只能指定根运行里的节点，不能直接控制子运行内部节点。向 workflow 节点 `inject` 不会投递到子运行。每个 workflow 节点都会额外起一个解释器，嵌套没有全局进程数上限；子运行内部并发仍受继承的 `maxConcurrency` 约束。
+
+**事件与持久化**
+
+- 父运行的事件流记录 `child.started`（含 `childRunId`、`nodeId`、`attempt`、`file`、`parentRunId`）和 `child.finished`（含 `ok`、`error`）。
+- 子运行状态写入 `~/.dsh/virtualcompany-v2/runs/<childRunId>.json`，文件里的 `parentRunId` 和 `parentNodeId` 分别指向父运行和父 workflow 节点；子运行只由 JS 写状态文件，根运行仍保留 Rust `--state` 与 JS 双写。
+
+**父子工作流示例**
+
+下面两个文件就是 [`examples/workflow-kind/`](examples/workflow-kind/) 中的示例，只用 shell 节点，运行快且结果确定。把两个文件放进同一个 workflows 目录（例如 `~/.dsh/virtualcompany-v2/workflows/` 或任意子目录）后运行 `parent`；`parent` 的 `workflow "child"` 会相对它自己所在目录找到同目录的 `child.vcwf`。
+
+`child.vcwf`：
+
+```text
+workflow "child" {
+  input name = "world"
+  input greeting = "hello"
+  input count = "1"
+
+  node stage {
+    kind "shell"
+    command "echo stage={input.count}"
+  }
+
+  node greet {
+    kind "shell"
+    command "echo {input.greeting} {input.name} {input.count}"
+  }
+
+  edge start -> stage
+  edge stage -> greet
+  edge greet -> end
+}
+```
+
+`parent.vcwf`：
+
+```text
+workflow "parent" {
+  input name = "docs"
+
+  node child {
+    kind "workflow"
+    workflow "child"
+    inputs {
+      name = "{input.name}"
+      greeting "hi"
+      count 3
+    }
+    output "greet"
+  }
+
+  edge start -> child
+  edge child -> end
+}
+```
+
+子工作流声明了 3 个输入；`parent` 的 `inputs` 把 `name` 覆盖为父输入（默认 `docs`）、`greeting` 覆盖为 `hi`、`count` 覆盖为数字 `3`，`output "greet"` 取 `greet` 节点的输出。默认输入下，`stage` 输出 `stage=3`，`greet` 输出 `hi docs 3`，父节点 `child` 的最终输出为 `hi docs 3`。若直接运行 `child`，默认输入得到 `stage=1` 与 `hello world 1`。
 
 ## 多模型（含 Ollama / llama.cpp）
 
@@ -209,7 +310,7 @@ wsl -d Ubuntu -- bash -lc "cd /mnt/c/.../virtualcompany-v2/rust && CARGO_TARGET_
 ## 数据目录
 
 - 工作流：`~/.dsh/virtualcompany-v2/workflows/*.vcwf`
-- 运行状态：`~/.dsh/virtualcompany-v2/runs/<runId>.json`
+- 运行状态：`~/.dsh/virtualcompany-v2/runs/<runId>.json`；子运行也写同一目录，文件中的 `parentRunId` 与 `parentNodeId` 指向父运行和父 workflow 节点
 - 节点子会话的工作目录：由面板/工具传入的 `cwd`（默认当前会话工作目录）
 
 ## 配额与 Provider 情报（v2）

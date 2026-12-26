@@ -50,8 +50,17 @@ pub struct NodeStartPayload {
 #[derive(Debug, Clone)]
 pub enum BridgeCall {
     Start(NodeStartPayload),
-    Cancel { node_id: String, attempt: u32 },
-    Inject { node_id: String, attempt: u32, text: String },
+    Cancel {
+        run_id: String,
+        node_id: String,
+        attempt: u32,
+    },
+    Inject {
+        run_id: String,
+        node_id: String,
+        attempt: u32,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -321,6 +330,7 @@ impl Runtime {
             Expr::Lit(Lit::Str(s)) => Res::Str(s.clone()),
             Expr::Lit(Lit::Num(n)) => Res::Num(*n),
             Expr::Lit(Lit::Bool(b)) => Res::Bool(*b),
+            Expr::Lit(Lit::Map(_)) => Res::Null,
             Expr::Var(path) => self.eval_var(path),
             Expr::Not(x) => Res::Bool(!self.truthy(x)),
             Expr::Neg(x) => match self.eval(x) {
@@ -514,6 +524,21 @@ impl Runtime {
             let rendered = self.render_prompt(&cmd);
             attrs.insert("command".into(), Lit::Str(rendered));
         }
+        for key in ["workflow", "output"] {
+            if let Some(Lit::Str(s)) = attrs.get(key).cloned() {
+                attrs.insert(key.into(), Lit::Str(self.render_prompt(&s)));
+            }
+        }
+        if let Some(Lit::Map(map)) = attrs.get("inputs").cloned() {
+            let rendered = map
+                .into_iter()
+                .map(|(k, v)| match v {
+                    Lit::Str(s) => (k, Lit::Str(self.render_prompt(&s))),
+                    other => (k, other),
+                })
+                .collect();
+            attrs.insert("inputs".into(), Lit::Map(rendered));
+        }
         BridgeCall::Start(NodeStartPayload {
             run_id: self.run_id.clone(),
             node_id: id,
@@ -606,6 +631,7 @@ impl Runtime {
                 (n.def.id.clone(), n.current_attempt)
             };
             calls.push(BridgeCall::Cancel {
+                run_id: self.run_id.clone(),
                 node_id: node_id.clone(),
                 attempt,
             });
@@ -691,6 +717,7 @@ impl Runtime {
                     let n = &self.nodes[idx];
                     if n.status == "running" {
                         calls.push(BridgeCall::Inject {
+                            run_id: self.run_id.clone(),
                             node_id: node.clone(),
                             attempt: n.current_attempt,
                             text,
@@ -722,6 +749,7 @@ impl Runtime {
                     let n = &mut self.nodes[idx];
                     if n.status == "running" {
                         calls.push(BridgeCall::Cancel {
+                            run_id: self.run_id.clone(),
                             node_id: node.clone(),
                             attempt: n.current_attempt,
                         });
@@ -743,6 +771,7 @@ impl Runtime {
                     let n = &mut self.nodes[idx];
                     if n.status == "running" {
                         calls.push(BridgeCall::Cancel {
+                            run_id: self.run_id.clone(),
                             node_id: node.clone(),
                             attempt: n.current_attempt,
                         });
@@ -763,6 +792,7 @@ impl Runtime {
                     let n = &mut self.nodes[idx];
                     if n.status == "running" {
                         calls.push(BridgeCall::Cancel {
+                            run_id: self.run_id.clone(),
                             node_id: node.clone(),
                             attempt: n.current_attempt,
                         });
@@ -1171,5 +1201,92 @@ workflow "t" {
         assert!(matches!(calls.get(0), Some(BridgeCall::Cancel { node_id, .. }) if node_id == "w"));
         assert_eq!(r.nodes[0].status, "failed");
         assert_eq!(r.nodes[0].error, "timeout");
+    }
+
+    #[test]
+    fn start_node_renders_workflow_output_inputs() {
+        let wf = Parser::parse(
+            r#"
+workflow "parent" {
+  input topic = "alpha"
+  node sub {
+    kind "workflow"
+    workflow "sub/{input.topic}.vcwf"
+    output "{input.topic}-out"
+    inputs {
+      a "{input.topic}"
+      b = 2
+      c true
+      d ident
+    }
+  }
+  edge start -> sub
+  edge sub -> end
+}
+"#,
+        )
+        .unwrap();
+        let mut r = Runtime::new(wf, "run-wf".into(), 1, 0);
+        r.start(0);
+        let start = r
+            .tick(0)
+            .into_iter()
+            .find_map(|c| match c {
+                BridgeCall::Start(p) => Some(p),
+                _ => None,
+            })
+            .expect("workflow node start");
+        assert_eq!(start.node_id, "sub");
+        assert_eq!(start.run_id, "run-wf");
+        assert_eq!(
+            start.attrs.get("workflow"),
+            Some(&Lit::Str("sub/alpha.vcwf".into()))
+        );
+        assert_eq!(
+            start.attrs.get("output"),
+            Some(&Lit::Str("alpha-out".into()))
+        );
+        match start.attrs.get("inputs") {
+            Some(Lit::Map(map)) => {
+                assert_eq!(map.get("a"), Some(&Lit::Str("alpha".into())));
+                assert_eq!(map.get("b"), Some(&Lit::Num(2.0)));
+                assert_eq!(map.get("c"), Some(&Lit::Bool(true)));
+                assert_eq!(map.get("d"), Some(&Lit::Str("ident".into())));
+            }
+            other => panic!("expected inputs map in start attrs, got {:?}", other),
+        }
+        let graph = graph_json(&r.wf);
+        assert_eq!(graph["nodes"][0]["id"], "sub");
+        assert!(graph["nodes"][0]["attrs"]["inputs"].is_object());
+    }
+
+    #[test]
+    fn bridge_cancel_and_inject_carry_run_id() {
+        let mut r = rt();
+        r.tick(100);
+        let calls = r
+            .control(
+                Control::Inject { node: "research".into(), text: "加急".into() },
+                110,
+            )
+            .unwrap();
+        match calls.get(0) {
+            Some(BridgeCall::Inject { run_id, node_id, text, .. }) => {
+                assert_eq!(run_id, "run-1");
+                assert_eq!(node_id, "research");
+                assert_eq!(text, "加急");
+            }
+            other => panic!("expected inject call, got {:?}", other),
+        }
+        let calls = r
+            .control(Control::Kill { node: "research".into() }, 120)
+            .unwrap();
+        match calls.get(0) {
+            Some(BridgeCall::Cancel { run_id, node_id, .. }) => {
+                assert_eq!(run_id, "run-1");
+                assert_eq!(node_id, "research");
+            }
+            other => panic!("expected cancel call, got {:?}", other),
+        }
     }
 }
